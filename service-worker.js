@@ -1,15 +1,15 @@
 /**
  * Service worker — hanya untuk cache file frontend (bukan database).
- * Data dari Google Apps Script selalu diambil langsung dari server.
+ * Data dari backend (/api) selalu diambil langsung dari server.
  * Naikkan CACHE_VERSION setiap kali merilis perubahan besar.
  */
-const CACHE_VERSION = 'homie-v3.3.0';
+const CACHE_VERSION = 'homie-v4.0.0';
 const APP_SHELL = [
   './', './index.html', './manifest.json',
   './css/style.css', './css/responsive.css',
   './js/app.js', './js/api.js', './js/utils.js', './js/ui.js', './js/dashboard.js', './js/finance.js',
   './js/creditcard.js', './js/contracts.js', './js/shopping.js', './js/agenda.js', './js/documents.js', './js/reports.js',
-  './js/settings.js', './js/receipt.js', './js/demo-backend.js',
+  './js/settings.js', './js/receipt.js', './js/demo-backend.js', './js/gas-runtime.js',
   './assets/icons/icon.svg', './assets/icons/icon-192.png', './assets/icons/icon-512.png'
 ];
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -31,8 +31,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
 
-  // Jangan pernah cache API Google Apps Script.
-  if (url.hostname.endsWith('script.google.com') || url.hostname.endsWith('googleusercontent.com')) return;
+  // Jangan pernah cache API.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api')) return;
 
   if (url.origin === self.location.origin) {
     // Network first: selalu versi terbaru bila online, cache bila offline.

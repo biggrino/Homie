@@ -1,0 +1,14 @@
+{
+  "name": "homie",
+  "version": "4.0.0",
+  "private": true,
+  "description": "Homie — Manajemen Rumah Tangga (PWA statis + Vercel Functions + Vercel Blob)",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node scripts/smoke-test.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
+  }
+}

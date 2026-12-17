@@ -282,7 +282,7 @@ async function startApp() {
   const demoBanner = $('#demo-banner');
   demoBanner.hidden = !isDemo() || getPref('hideDemoBanner', false);
   demoBanner.innerHTML = `<i class="bi bi-info-circle me-2"></i><span>Mode Demo: data contoh berjalan di browser dan hilang saat halaman dimuat ulang.
-    Buat <code>js/config.js</code> berisi URL Apps Script untuk memakai Google Sheets.</span>
+    Isi <code>API_URL: "/api"</code> di <code>js/config.js</code> dan deploy ke Vercel agar data tersimpan.</span>
     <button class="btn-close btn-sm ms-auto" aria-label="Tutup" id="demo-close"></button>`;
   $('#demo-close').addEventListener('click', () => { demoBanner.hidden = true; setPref('hideDemoBanner', true); });
   currentRoute = parseHash();

@@ -41,7 +41,7 @@ export function avatar(user, size = '') {
 }
 
 /**
- * Mengecilkan foto dari kamera/galeri menjadi JPEG persegi 192×192 (±10–25 KB) agar muat di Google Sheets.
+ * Mengecilkan foto dari kamera/galeri menjadi JPEG persegi 192×192 (±10–25 KB) agar ringan disimpan di database.
  * Foto tidak pernah disimpan di repository GitHub.
  */
 export function resizePhoto(file, size = 192) {
