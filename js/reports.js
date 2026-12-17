@@ -14,6 +14,17 @@ const LIBS = {
 /* =========================== EXPORT =========================== */
 
 /** sheets: [{ name, rows: [objek] }] */
+/** Membaca semua sheet file Excel menjadi { NamaSheet: [[header...], [baris...]] } (nilai mentah, bukan teks terformat). */
+export async function readExcelSheets(file) {
+  await loadScript(LIBS.xlsx);
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const out = {};
+  workbook.SheetNames.forEach((name) => {
+    out[name] = XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, raw: true, defval: '', blankrows: false });
+  });
+  return out;
+}
+
 export async function exportExcel(sheets, filename) {
   await loadScript(LIBS.xlsx);
   const workbook = XLSX.utils.book_new();

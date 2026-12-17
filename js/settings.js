@@ -6,9 +6,9 @@ import { escapeHtml, getPref, setPref, todayISO, downloadBlob, formatDate } from
 import { toast, toastError, openModal, confirmDialog, setButtonLoading, skeleton, avatar, resizePhoto } from './ui.js';
 import { openCategoryManager, openAccountForm, refreshApp } from './finance.js';
 import { openCardForm } from './creditcard.js';
-import { exportExcel, downloadCurrentMonthReport } from './reports.js';
+import { exportExcel, readExcelSheets, downloadCurrentMonthReport } from './reports.js';
 
-const APP_VERSION = '3.3.0';
+const APP_VERSION = '4.0.0';
 
 function card(id, icon, title, body) {
   return `<div class="card app-card mb-3" id="${id}"><div class="card-body">
@@ -82,29 +82,25 @@ export async function renderSettings(container, sub) {
         <button class="btn btn-sm btn-outline-secondary" id="manage-cat"><i class="bi bi-tags me-1"></i>Kelola kategori</button></div>` : ''}`)}
   </div><div class="col-lg-6">
     ${card('backup', 'bi-cloud-arrow-down', 'Backup', `
-      <p class="small text-muted">Google Sheets tetap menjadi database utama. Tombol di bawah membuat salinan lengkap database ke folder Google Drive yang ditentukan Admin.</p>
-      <div class="drive-backup mb-3">
-        ${isAdmin() ? `<label class="form-label small fw-semibold" for="set-backup-folder">Link folder Google Drive tujuan backup</label>
-          <div class="input-group input-group-sm">
-            <input type="url" class="form-control" id="set-backup-folder" placeholder="https://drive.google.com/drive/folders/…" value="${escapeHtml(settings.BACKUP_FOLDER_URL || '')}">
-            <button class="btn btn-outline-primary" id="save-backup-folder">Simpan link</button></div>
-          <div class="form-text">Buka folder di Google Drive, lalu salin link dari address bar. Pakai folder pribadi yang tidak dibagikan ke orang lain,
-            karena salinan database berisi seluruh data rumah tangga.</div>`
-        : `<div class="small">Folder tujuan: ${settings.BACKUP_FOLDER_URL ? 'sudah diatur Admin' : '<span class="text-muted">belum diatur Admin</span>'}</div>`}
-        ${canWrite() ? `<button class="btn btn-primary w-100 mt-2" id="bk-drive" ${settings.BACKUP_FOLDER_URL ? '' : 'disabled'}>
-            <i class="bi bi-cloud-upload me-2"></i>Backup ke Google Drive</button>
-          ${settings.BACKUP_FOLDER_URL ? '' : `<div class="form-text">${isAdmin() ? 'Isi dan simpan link folder dulu untuk mengaktifkan tombol backup.' : 'Minta Admin mengisi link folder backup.'}</div>`}` : ''}
-        ${settings.BACKUP_FOLDER_URL && isAdmin() ? `<a class="small d-inline-block mt-2" href="${escapeHtml(settings.BACKUP_FOLDER_URL)}" target="_blank" rel="noopener">
-          Buka folder backup <i class="bi bi-box-arrow-up-right"></i></a>` : ''}
-        <div id="bk-drive-result" class="small mt-2"></div>
-      </div>
+      <p class="small text-muted">Database tersimpan privat di Vercel Blob. Tombol di bawah membuat salinan lengkap database
+        (folder <code>homie/backups/</code> di Vercel Blob, bisa dilihat pemilik akun Vercel di menu Storage).</p>
+      ${canWrite() ? `<div class="mb-3"><button class="btn btn-primary w-100" id="bk-drive"><i class="bi bi-cloud-upload me-2"></i>Backup sekarang</button>
+        <div id="bk-drive-result" class="small mt-2"></div></div>` : ''}
       <div class="small fw-semibold mb-2">Export ke perangkat ini</div>
       <div class="d-grid gap-2">
         <button class="btn btn-outline-primary text-start" id="bk-csv"><i class="bi bi-filetype-csv me-2"></i>Export transaksi (CSV)</button>
         <button class="btn btn-outline-success text-start" id="bk-xlsx"><i class="bi bi-file-earmark-excel me-2"></i>Export semua data (Excel)</button>
         <button class="btn btn-outline-danger text-start" id="bk-pdf"><i class="bi bi-file-earmark-pdf me-2"></i>Download laporan bulan ini (PDF)</button>
       </div>
-      <div class="small mt-3"><i class="bi bi-clock-history me-1"></i>Backup terakhir: <strong id="last-backup">${lastBackup}</strong></div>`)}
+      <div class="small mt-3"><i class="bi bi-clock-history me-1"></i>Backup terakhir: <strong id="last-backup">${lastBackup}</strong></div>
+      ${isAdmin() ? `<hr>
+      <div class="small fw-semibold mb-1">Impor data dari Excel (Admin)</div>
+      <p class="small text-muted mb-2">Untuk pindah dari Google Sheets: buka spreadsheet database lama → <strong>File → Download → Microsoft Excel (.xlsx)</strong>,
+        lalu pilih file itu di sini. Bisa juga file hasil <em>Export semua data</em>. Sheet yang dikenali <strong>menggantikan</strong> data yang ada;
+        akun &amp; PIN ikut pindah bila file berisi sheet Users dan Settings.</p>
+      <input type="file" id="imp-file" accept=".xlsx,.xls" hidden>
+      <button class="btn btn-outline-secondary w-100" id="imp-btn"><i class="bi bi-file-earmark-arrow-up me-2"></i>Pilih file Excel untuk diimpor</button>
+      <div id="imp-result" class="small mt-2"></div>` : ''}`)}
 
     ${isAdmin() ? card('aturan', 'bi-sliders', 'Aturan Transaksi (Admin)', `
       <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="set-b2b" ${settings.ALLOW_BANK_TO_BANK !== 'FALSE' ? 'checked' : ''}>
@@ -124,7 +120,7 @@ export async function renderSettings(container, sub) {
       <p class="small mb-2">Form transaksi bisa diisi otomatis dari foto struk atau screenshot bukti transfer.
         Status: ${settings.AI_ENABLED ? `<span class="badge text-bg-success">AI Gemini aktif</span> <span class="text-muted">key ${escapeHtml(settings.AI_KEY_HINT || '')}</span>`
           : '<span class="badge text-bg-secondary">OCR di perangkat</span> <span class="text-muted">(tanpa setup, kurang akurat)</span>'}</p>
-      ${isDemo() ? '<div class="alert alert-info small py-2 mb-0">Di Mode Demo hanya OCR di perangkat yang bisa dicoba. AI aktif setelah terhubung ke Google Sheets.</div>' : `
+      ${isDemo() ? '<div class="alert alert-info small py-2 mb-0">Di Mode Demo hanya OCR di perangkat yang bisa dicoba. AI aktif setelah terhubung ke server Vercel.</div>' : `
       <ol class="small ps-3 mb-2">
         <li>Buka <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio → API keys</a>, masuk dengan akun Google, klik <strong>Create API key</strong> (gratis).</li>
         <li>Salin key, tempel di bawah, lalu klik <strong>Simpan &amp; coba</strong>.</li>
@@ -139,7 +135,7 @@ export async function renderSettings(container, sub) {
         <button class="btn btn-primary btn-sm" id="save-ai">Simpan &amp; coba</button>
         ${settings.AI_ENABLED ? '<button class="btn btn-outline-danger btn-sm" id="remove-ai">Hapus key</button>' : ''}
       </div>
-      <p class="small text-muted mt-3 mb-0"><i class="bi bi-shield-lock me-1"></i>Key disimpan di Script Properties Apps Script, tidak di spreadsheet dan tidak dikirim ke browser.
+      <p class="small text-muted mt-3 mb-0"><i class="bi bi-shield-lock me-1"></i>Key disimpan di database server (privat), tidak ikut export dan tidak dikirim ke browser.
         Gambar dikirim ke Google Gemini hanya untuk dibaca dan tidak disimpan oleh Homie. Pada key gratis, Google dapat memakai data untuk meningkatkan layanannya.</p>`}`) : ''}
 
     ${isAdmin() ? card('pengguna', 'bi-people', 'Kelola Akun Pengguna (Admin)', `
@@ -158,15 +154,15 @@ export async function renderSettings(container, sub) {
 
     ${card('koneksi', 'bi-plug', 'Koneksi & Tentang', `
       <dl class="mini-dl mb-3">
-        <dt>Mode</dt><dd>${isDemo() ? '<span class="badge text-bg-warning">Demo (data di browser)</span>' : '<span class="badge text-bg-success">Google Sheets</span>'}</dd>
-        <dt>API</dt><dd class="text-truncate" style="max-width:220px">${apiUrl ? escapeHtml(apiUrl.replace(/(\/s\/.{6}).+(.{6}\/exec)$/, '$1…$2')) : '-'}</dd>
+        <dt>Mode</dt><dd>${isDemo() ? '<span class="badge text-bg-warning">Demo (data di browser)</span>' : '<span class="badge text-bg-success">Vercel (Blob)</span>'}</dd>
+        <dt>API</dt><dd class="text-truncate" style="max-width:220px">${apiUrl ? escapeHtml(apiUrl) : '-'}</dd>
         <dt>Versi website</dt><dd>${APP_VERSION}</dd>
         <dt>Versi server</dt><dd>${escapeHtml(settings.SERVER_VERSION || 'lama (sebelum 3.2)')}
           ${settings.SERVER_AUTO_UPDATE ? '<span class="badge text-bg-success ms-1">update otomatis</span>' : ''}</dd>
         <dt>Versi database</dt><dd>${escapeHtml(settings.DB_VERSION || '-')}</dd>
       </dl>
       ${!isDemo() && settings.SERVER_VERSION !== APP_VERSION ? `<div class="alert alert-warning small py-2">Versi server berbeda dengan website.
-        ${settings.SERVER_AUTO_UPDATE ? 'Server akan mengambil versi baru dari GitHub dalam beberapa menit.' : 'Perbarui kode di Apps Script, atau pasang Homie Loader agar server ikut terbarui otomatis (lihat README → Update otomatis).'}</div>` : ''}
+        Muat ulang halaman; bila masih berbeda, tunggu deploy Vercel selesai.</div>` : ''}
       <button class="btn btn-sm btn-outline-secondary" id="ping"><i class="bi bi-activity me-1"></i>Tes koneksi</button>`)}
   </div></div>`;
 
@@ -290,21 +286,6 @@ export async function renderSettings(container, sub) {
     }
   });
 
-  container.querySelector('#save-backup-folder')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    const value = container.querySelector('#set-backup-folder').value.trim();
-    if (value && !/^https:\/\/drive\.google\.com\//i.test(value)) return toast('Isi dengan link folder Google Drive (diawali https://drive.google.com/).', 'warning');
-    setButtonLoading(btn, true);
-    try {
-      await api('updateSettings', { BACKUP_FOLDER_URL: value });
-      toast(value ? 'Link folder backup disimpan' : 'Link folder backup dihapus');
-      await loadMaster(true);
-      renderSettings(container, 'backup');
-    } catch (err) {
-      toastError(err);
-      setButtonLoading(btn, false);
-    }
-  });
   container.querySelector('#bk-drive')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     const result = container.querySelector('#bk-drive-result');
@@ -315,8 +296,42 @@ export async function renderSettings(container, sub) {
       toast(res.message);
       container.querySelector('#last-backup').textContent = 'Baru saja';
       result.innerHTML = `<div class="alert alert-success py-2 mb-0"><i class="bi bi-check-circle me-1"></i>${escapeHtml(res.data.name)}
-        ${isDemo() ? '<div class="text-muted">Mode Demo: salinan tidak benar-benar dibuat.</div>'
-          : `<div><a href="${escapeHtml(res.data.fileUrl)}" target="_blank" rel="noopener">Buka salinan</a></div>`}</div>`;
+        ${isDemo() ? '<div class="text-muted">Mode Demo: salinan tidak benar-benar dibuat.</div>' : ''}</div>`;
+    } catch (err) {
+      toastError(err);
+      result.innerHTML = `<div class="alert alert-warning py-2 mb-0">${escapeHtml(err.message)}</div>`;
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  const impFile = container.querySelector('#imp-file');
+  container.querySelector('#imp-btn')?.addEventListener('click', () => impFile.click());
+  impFile?.addEventListener('change', async () => {
+    const file = impFile.files[0];
+    impFile.value = '';
+    if (!file) return;
+    const btn = container.querySelector('#imp-btn');
+    const result = container.querySelector('#imp-result');
+    result.innerHTML = '';
+    setButtonLoading(btn, true, 'Membaca file…');
+    try {
+      const sheets = await readExcelSheets(file);
+      const names = Object.keys(sheets).filter((n) => sheets[n].length > 1);
+      setButtonLoading(btn, false);
+      if (!names.length) return toast('File tidak berisi data.', 'warning');
+      const ok = await confirmDialog({
+        title: 'Impor data dari Excel?',
+        message: `Sheet ditemukan: ${names.map((n) => `${n} (${sheets[n].length - 1})`).join(', ')}. Data pada tabel yang sama di Homie akan DIGANTI dengan isi file. `
+          + 'Sebaiknya klik Backup sekarang terlebih dahulu.',
+        confirmText: 'Impor', danger: true
+      });
+      if (!ok) return;
+      setButtonLoading(btn, true, 'Mengimpor…');
+      const res = await api('importDatabase', { sheets }, { timeout: 60000 });
+      result.innerHTML = `<div class="alert alert-success py-2 mb-0"><i class="bi bi-check-circle me-1"></i>${escapeHtml(res.message)}</div>`;
+      toast('Impor selesai');
+      await loadMaster(true);
     } catch (err) {
       toastError(err);
       result.innerHTML = `<div class="alert alert-warning py-2 mb-0">${escapeHtml(err.message)}</div>`;
@@ -427,7 +442,7 @@ export async function renderSettings(container, sub) {
 
   container.querySelector('#del-sample')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
-    const ok = await confirmDialog({ title: 'Hapus data contoh?', message: 'Semua data contoh akan dihapus permanen dari Google Sheets. Data yang Anda buat sendiri tidak ikut terhapus.', confirmText: 'Hapus', danger: true });
+    const ok = await confirmDialog({ title: 'Hapus data contoh?', message: 'Semua data contoh akan dihapus permanen dari database. Data yang Anda buat sendiri tidak ikut terhapus.', confirmText: 'Hapus', danger: true });
     if (!ok) return;
     setButtonLoading(btn, true, 'Menghapus…');
     try {

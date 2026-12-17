@@ -1,7 +1,7 @@
 /**
- * api.js — komunikasi dengan Google Apps Script Web App.
+ * api.js — komunikasi dengan backend Vercel (api/index.js, biasanya di alamat /api pada domain yang sama).
  * Semua permintaan dikirim sebagai POST text/plain berisi JSON agar tidak memicu CORS preflight.
- * Bila API_URL belum diisi, aplikasi berjalan dalam Mode Demo (lihat demo-backend.js).
+ * Bila API_URL kosong atau DEMO_MODE = true, aplikasi berjalan dalam Mode Demo (lihat demo-backend.js).
  */
 import { loadDemoRuntime } from './demo-backend.js';
 
@@ -39,7 +39,7 @@ export function initApi() {
       const config = typeof CONFIG !== 'undefined' ? CONFIG : window.CONFIG;
       const url = config && String(config.API_URL || '').trim();
       state.config = config || {};
-      state.demo = Boolean(state.config.DEMO_MODE) || !url || !/^https:\/\/script\.google(usercontent)?\.com\//.test(url);
+      state.demo = Boolean(state.config.DEMO_MODE) || !url || !/^(\/|https:\/\/)/.test(url);
       resolve({ demo: state.demo, config: state.config });
     };
     const script = document.createElement('script');
@@ -95,18 +95,21 @@ async function sendToServer(body, timeout = REQUEST_TIMEOUT_MS) {
     });
   } catch (err) {
     if (err.name === 'AbortError') throw new ApiError('Server terlalu lama merespons. Coba lagi sebentar lagi.', 'TIMEOUT');
-    throw new ApiError('Gagal terhubung ke database. Periksa koneksi internet atau URL API di js/config.js.', 'NETWORK');
+    throw new ApiError('Gagal terhubung ke server. Periksa koneksi internet lalu coba lagi.', 'NETWORK');
   } finally {
     clearTimeout(timer);
   }
   if (!response.ok) {
-    throw new ApiError(`Server Google Apps Script tidak tersedia (kode ${response.status}). Coba lagi nanti.`, 'HTTP');
+    let detail = null;
+    try { detail = JSON.parse(await response.text()); } catch { /* bukan JSON */ }
+    if (detail && typeof detail.success === 'boolean') return detail;
+    throw new ApiError(`Server tidak tersedia (kode ${response.status}). Coba lagi nanti.`, 'HTTP');
   }
   const text = await response.text();
   try {
     return JSON.parse(text);
   } catch {
-    throw new ApiError('Respons server tidak dikenali. Pastikan Web App di-deploy dengan akses "Anyone" dan URL diakhiri /exec.', 'BAD_RESPONSE');
+    throw new ApiError('Respons server tidak dikenali. Pastikan backend Vercel (folder api/) ikut ter-deploy.', 'BAD_RESPONSE');
   }
 }
 

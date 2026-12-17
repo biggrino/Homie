@@ -1,45 +1,57 @@
-# Panduan Instalasi Homie
+# Panduan Instalasi Homie (GitHub + Vercel)
 
-Homie terdiri dari dua bagian:
+Homie hanya memakai dua layanan, keduanya gratis untuk pemakaian keluarga:
 
-| Bagian | Isi | Di mana dijalankan |
-|---|---|---|
-| **Database & API** | Google Sheets (data), Google Apps Script (API/backend), Google Drive (file dokumen keluarga) | Selalu di akun Google Anda — **sama untuk semua pilihan instalasi** |
-| **Website (frontend)** | `index.html`, `css/`, `js/`, `assets/`, `manifest.json`, `service-worker.js` | Boleh di GitHub Pages, di PC sendiri, atau di hosting gratis lain |
+| Layanan | Dipakai untuk |
+|---|---|
+| **GitHub** | Menyimpan kode aplikasi (repository). |
+| **Vercel** | Website (frontend), backend (`/api`, Vercel Function), dan database (Vercel Blob, privat). |
 
-Jadi Anda selalu mengerjakan **Bagian A (database Google)** satu kali, lalu memilih **satu** tempat untuk website.
+Tidak perlu Google Sheets, Apps Script, atau Google Drive.
 
-## Pilih cara instalasi
+## 1. Kode di GitHub
 
-| | 1. GitHub Pages + Google | 2. PC server di rumah | 3. Hosting gratis lain |
-|---|---|---|---|
-| Panduan | [docs/INSTALASI-1-GITHUB-GOOGLE.md](docs/INSTALASI-1-GITHUB-GOOGLE.md) | [docs/INSTALASI-2-PC-SERVER.md](docs/INSTALASI-2-PC-SERVER.md) | [docs/INSTALASI-3-HOSTING-GRATIS.md](docs/INSTALASI-3-HOSTING-GRATIS.md) |
-| Biaya | Gratis | Gratis (listrik PC) | Gratis |
-| Bisa dibuka dari luar rumah | Ya | Hanya lewat Tailscale (VPN gratis) | Ya |
-| HTTPS & install ke layar HP (PWA) | Ya | Lewat Tailscale HTTPS; di Wi-Fi rumah (http) hanya shortcut biasa | Ya |
-| PC harus menyala | Tidak | **Ya** | Tidak |
-| Kode website publik | Ya (repository publik) | Tidak | Tidak (Netlify/Cloudflare upload manual) |
-| Paling cocok untuk | Pilihan utama, paling sederhana dirawat | Keluarga yang ingin website hanya bisa dibuka dari perangkat sendiri | Tidak mau memakai GitHub, atau ingin nama alamat berbeda |
+Repository berisi seluruh folder ini (`index.html`, `css/`, `js/`, `api/`, `lib/`, `backend/`, `vercel.json`, `package.json`, …).
+Bila memakai fork/salinan sendiri: **Use this template / Fork**, atau buat repository baru lalu upload semua file.
 
-> **Rekomendasi:** mulai dengan **Pilihan 1**. Pilihan 2 dan 3 memakai database Google yang sama, jadi Anda bisa pindah kapan saja
-> tanpa kehilangan data — cukup pasang folder website yang sama (berisi `js/config.js`) di tempat baru.
+## 2. Project Vercel
 
-## Isi panduan
+1. Masuk ke [vercel.com](https://vercel.com) dengan akun GitHub.
+2. **Add New → Project → Import** repository Homie.
+3. *Framework Preset*: **Other**. Build & Output Settings dibiarkan kosong. Klik **Deploy**.
 
-1. **[GitHub Pages + database Google](docs/INSTALASI-1-GITHUB-GOOGLE.md)**
-   Bagian A: Google Sheets, Apps Script, deploy API, folder Google Drive. Bagian B: website di GitHub Pages (upload lewat browser atau Git).
-2. **[PC server di rumah](docs/INSTALASI-2-PC-SERVER.md)**
-   Windows (XAMPP) atau Linux/Raspberry Pi (Nginx), dibuka dari HP lewat Wi-Fi rumah, akses dari luar rumah dengan Tailscale, jalan otomatis saat PC menyala.
-3. **[Hosting gratis lain](docs/INSTALASI-3-HOSTING-GRATIS.md)**
-   Netlify (seret-lepas folder), Cloudflare Pages, dan Vercel.
+## 3. Database (Vercel Blob)
 
-## Yang perlu diingat untuk semua pilihan
+1. Buka project → tab **Storage** → **Create Database / Create Store** → **Blob**.
+2. Beri nama (mis. `homie-db`), pilih akses **Private**, region **Singapore (sin1)**, lalu **Connect** ke project untuk semua environment.
+   Vercel otomatis menambahkan kredensial Blob ke Environment Variables.
 
-- `js/config.js` berisi **Web App URL** Apps Script. File ini harus ikut di folder website. Tanpa file ini aplikasi masuk **Mode Demo**
-  (data contoh di browser, tidak tersimpan).
-- Jangan pernah menaruh password Gmail, OAuth secret, API key, atau file KTP/KK/paspor di folder website atau repository.
-  Dokumen keluarga tetap di Google Drive pribadi; aplikasi hanya menyimpan link-nya.
-- Login PIN Homie adalah pengaman sederhana untuk keluarga, **bukan** autentikasi tingkat produksi. Baca bagian
-  *Keamanan & keterbatasan* di [README.md](README.md).
-- Setelah instalasi: ganti PIN semua pengguna, sesuaikan saldo awal & kartu kredit, lalu hapus data contoh
-  (detail di akhir panduan 1).
+## 4. Kunci sesi
+
+1. Project → **Settings → Environment Variables → Add**.
+2. Name: `SESSION_SECRET`, Value: teks acak panjang (mis. hasil `openssl rand -hex 32`, atau 40+ huruf/angka acak). Centang Production & Preview.
+3. Tab **Deployments** → titik tiga pada deployment terbaru → **Redeploy**.
+
+## 5. Mulai memakai
+
+1. Buka `https://NAMA-PROJECT.vercel.app/api?action=ping` → harus tampil `"API aktif"`.
+2. Buka `https://NAMA-PROJECT.vercel.app`. Saat pertama dibuka, database dibuat otomatis berisi rekening, kartu, kategori default,
+   pengguna **Admin / Bapak / Ibu / Viewer** (PIN `1234`), dan data contoh.
+3. Masuk sebagai **Admin**, lalu segera **ganti PIN** semua pengguna (Pengaturan → Kelola Akun Pengguna).
+4. Sesuaikan saldo awal rekening & kartu kredit, lalu **hapus data contoh** (Pengaturan → Data Contoh).
+5. Di HP: buka alamatnya di Chrome/Safari → **Tambahkan ke Layar Utama** agar terpasang seperti aplikasi.
+
+## 6. Pindah data dari Google Sheets (bila sebelumnya memakai versi Google)
+
+1. Buka spreadsheet database lama → **File → Download → Microsoft Excel (.xlsx)**.
+2. Di Homie versi Vercel, masuk sebagai **Admin** (PIN `1234` untuk database baru) → **Pengaturan → Backup → Impor data dari Excel** → pilih file tadi.
+3. Semua tabel (transaksi, rekening, kartu, cicilan, kredit kontrak, anggaran, belanja, agenda, dokumen, pengaturan) **menggantikan** data di Vercel.
+   Karena sheet **Users** dan **Settings** ikut, akun & PIN lama juga ikut pindah — setelah impor, masuk kembali dengan PIN lama.
+4. API key Gemini (Baca Struk AI) tidak ikut; Admin menempelnya lagi di Pengaturan bila dipakai.
+
+## Yang perlu diingat
+
+- `js/config.js` berisi `API_URL: "/api"`. Kosongkan untuk Mode Demo (data contoh di browser, tidak tersimpan).
+- Jangan menaruh password, API key, atau file KTP/KK/paspor di repository.
+- Setiap perubahan yang di-push ke branch `main` otomatis di-deploy Vercel. Pull request mendapat alamat *Preview* untuk dicoba dulu.
+- Login PIN adalah pengaman sederhana untuk keluarga, **bukan** autentikasi tingkat produksi. Baca *Keamanan & keterbatasan* di [README.md](README.md).

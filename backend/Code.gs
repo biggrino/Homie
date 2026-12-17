@@ -1,19 +1,19 @@
 /**
- * Homie (Manajemen Rumah Tangga) — Backend Google Apps Script
- * File ini berisi: konfigurasi, entry point Web App (doGet/doPost), router aksi,
+ * Homie (Manajemen Rumah Tangga) — Backend (dijalankan oleh Vercel Function api/index.js lewat lib/server.js,
+ * dan oleh Mode Demo di browser). Kode memakai gaya Apps Script; layanan Google ditiru oleh lib/gas-runtime.js.
+ * File ini berisi: konfigurasi, router aksi,
  * autentikasi PIN sederhana, pengaturan, dan helper respons/validasi umum.
  */
 
 const APP_NAME = 'Homie';
-// Versi kode server. Harus sama dengan "version" di google-apps-script/versi.json dan APP_VERSION di js/settings.js.
-const SERVER_VERSION = '3.3.0';
+// Versi kode server. Harus sama dengan APP_VERSION di js/settings.js dan CACHE_VERSION di service-worker.js.
+const SERVER_VERSION = '4.0.0';
 const APP_TIMEZONE = 'Asia/Jakarta';
 
-// Kosongkan jika script ini dibuat dari menu Extensions → Apps Script pada spreadsheet database
-// (bound script). Isi dengan ID spreadsheet jika script dibuat terpisah (standalone).
+// Tidak dipakai di Vercel (database tersimpan di Vercel Blob). Dibiarkan kosong.
 const SPREADSHEET_ID = '';
 
-const SESSION_TTL_SECONDS = 21600; // 6 jam (batas maksimum CacheService)
+const SESSION_TTL_SECONDS = 43200; // 12 jam
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOGIN_LOCK_SECONDS = 900;
 const WRITE_ROLES = ['Admin', 'Bapak', 'Ibu'];
@@ -83,7 +83,8 @@ const ROUTES = {
   backupToDrive: { write: true, fn: backupToDrive },
   updateSettings: { write: true, admin: true, fn: updateSettings },
   saveUser: { write: true, admin: true, fn: saveUser },
-  deleteSampleData: { write: true, admin: true, fn: deleteSampleData }
+  deleteSampleData: { write: true, admin: true, fn: deleteSampleData },
+  importDatabase: { write: true, admin: true, fn: importDatabase }
 };
 
 // Aksi yang boleh dipanggil lewat GET (hanya baca).
@@ -219,14 +220,13 @@ function apiLogin_(data) {
     throw appError_(left > 0 ? 'PIN salah. Sisa percobaan: ' + left + '.' : 'PIN salah. Akun dikunci sementara 15 menit.', 'BAD_PIN');
   }
   cache.remove(failKey);
-  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
   const session = { id: user.ID, name: user.Name, role: user.Role };
-  cache.put('session_' + token, JSON.stringify(session), SESSION_TTL_SECONDS);
+  const token = issueSessionToken_(session);
   return ok_({ token: token, user: Object.assign({ photo: user.Photo || '' }, session) }, 'Selamat datang, ' + user.Name + '!');
 }
 
 function apiLogout_(data, user) {
-  if (data && data.token) CacheService.getScriptCache().remove('session_' + data.token);
+  if (data && data.token) revokeSessionToken_(data.token);
   return ok_({}, 'Berhasil keluar');
 }
 
@@ -236,17 +236,38 @@ function apiLogout_(data, user) {
  */
 function getSessionUser_(token) {
   if (!token) return null;
+  const session = readSessionToken_(token);
+  const row = session && readTable_('Users').filter(function (u) { return u.ID === session.id; })[0];
+  if (!row || !isTrue_(row.Active)) {
+    revokeSessionToken_(token);
+    return null;
+  }
+  return { id: row.ID, name: row.Name, role: row.Role, photo: row.Photo || '' };
+}
+
+/**
+ * Token sesi. Di server Vercel (HomieAuth tersedia) token ditandatangani HMAC dan berisi ID pengguna + waktu kedaluwarsa,
+ * sehingga tidak perlu menulis ke database setiap kali membuka halaman. Di Mode Demo token disimpan di cache memori.
+ */
+function issueSessionToken_(session) {
+  if (typeof HomieAuth !== 'undefined') return HomieAuth.sign({ id: session.id }, SESSION_TTL_SECONDS);
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  CacheService.getScriptCache().put('session_' + token, JSON.stringify(session), SESSION_TTL_SECONDS);
+  return token;
+}
+
+function readSessionToken_(token) {
+  if (typeof HomieAuth !== 'undefined') return HomieAuth.verify(token);
   const cache = CacheService.getScriptCache();
   const raw = cache.get('session_' + token);
   if (!raw) return null;
-  const session = parseJsonSafe_(raw, null);
-  const row = session && readTable_('Users').filter(function (u) { return u.ID === session.id; })[0];
-  if (!row || !isTrue_(row.Active)) {
-    cache.remove('session_' + token);
-    return null;
-  }
   cache.put('session_' + token, raw, SESSION_TTL_SECONDS);
-  return { id: row.ID, name: row.Name, role: row.Role, photo: row.Photo || '' };
+  return parseJsonSafe_(raw, null);
+}
+
+function revokeSessionToken_(token) {
+  if (typeof HomieAuth !== 'undefined') return;
+  CacheService.getScriptCache().remove('session_' + token);
 }
 
 /** Foto profil: gambar kecil (maks ±30 KB) dalam format data URL, disimpan di sheet Users. */
@@ -362,7 +383,7 @@ function setUserPin(userName, newPin) {
 /* =========================== MASTER DATA & PENGATURAN =========================== */
 
 const PUBLIC_SETTINGS = ['APP_NAME', 'ALLOW_BANK_TO_BANK', 'ALLOW_CASH_TRANSFER', 'LAST_BACKUP', 'LAST_BACKUP_BY', 'DB_VERSION',
-  'SHOPPING_BUDGET_CATEGORY', 'INSTALLMENT_BILLING_DAY', 'BACKUP_FOLDER_URL'];
+  'SHOPPING_BUDGET_CATEGORY', 'INSTALLMENT_BILLING_DAY'];
 
 function getMasterData(data, user) {
   const ledger = buildLedger_();
@@ -400,7 +421,7 @@ function getSettings(data, user) {
 
 function updateSettings(data) {
   const allowed = { ALLOW_BANK_TO_BANK: 'bool', ALLOW_CASH_TRANSFER: 'bool', SHOPPING_BUDGET_CATEGORY: 'text', INSTALLMENT_BILLING_DAY: 'day',
-    BACKUP_FOLDER_URL: 'folder' };
+ };
   Object.keys(data || {}).forEach(function (key) {
     if (!allowed[key]) return;
     let value;
@@ -419,73 +440,88 @@ function recordBackup(data, user) {
   return ok_(publicSettings_(), 'Tanggal backup dicatat');
 }
 
-/* =========================== BACKUP KE GOOGLE DRIVE =========================== */
-
-/** Menerima link folder Google Drive (atau ID foldernya) dan menyimpannya dalam bentuk link baku. */
-function normalizeFolderUrl_(value) {
-  const text = String(value || '').trim();
-  if (!text) return '';
-  const id = driveFolderId_(text);
-  if (!id) {
-    throw appError_('Link folder Google Drive tidak dikenali. Buka foldernya di Google Drive lalu salin link dari address bar ' +
-      '(contoh: https://drive.google.com/drive/folders/1AbC...).');
-  }
-  return 'https://drive.google.com/drive/folders/' + id;
-}
-
-function driveFolderId_(text) {
-  const value = String(text || '').trim();
-  const m = /\/folders\/([A-Za-z0-9_-]{10,})/.exec(value) || /[?&]id=([A-Za-z0-9_-]{10,})/.exec(value);
-  if (m) return m[1];
-  return /^[A-Za-z0-9_-]{20,}$/.test(value) ? value : '';
-}
+/* =========================== BACKUP KE VERCEL BLOB =========================== */
 
 /**
- * Tombol "Backup ke Google Drive": membuat salinan lengkap spreadsheet database ke folder yang linknya
- * diisi Admin di Pengaturan. Salinan memuat semua sheet (termasuk hash PIN), jadi folder harus privat.
+ * Tombol "Backup sekarang": menyimpan salinan lengkap database (termasuk hash PIN) sebagai file JSON privat
+ * di Vercel Blob (folder backups/). BackupStore disediakan oleh server Vercel (lib/server.js) atau Mode Demo.
  */
 function backupToDrive(data, user) {
-  const folderUrl = getSetting_('BACKUP_FOLDER_URL', '');
-  const folderId = driveFolderId_(folderUrl);
-  if (!folderId) throw appError_('Link folder backup belum diisi. Admin dapat mengisinya di Pengaturan → Backup.', 'NO_BACKUP_FOLDER');
-  let folder;
-  try {
-    folder = DriveApp.getFolderById(folderId);
-    folder.getName();
-  } catch (err) {
-    throw appError_(driveErrorMessage_(err, 'Folder backup tidak dapat dibuka. Pastikan link benar dan akun Google pemilik ' +
-      'spreadsheet punya akses Editor ke folder tersebut.'), 'BACKUP_FAILED');
-  }
-  const stamp = Utilities.formatDate(new Date(), APP_TIMEZONE, 'yyyy-MM-dd HH.mm');
-  const name = 'Backup ' + APP_NAME + ' ' + stamp;
-  let file;
-  try {
-    SpreadsheetApp.flush();
-    file = DriveApp.getFileById(getDb_().getId()).makeCopy(name, folder);
-  } catch (err) {
-    throw appError_(driveErrorMessage_(err, 'Gagal membuat salinan database di Google Drive: ' + (err && err.message ? err.message : err)), 'BACKUP_FAILED');
-  }
+  if (typeof BackupStore === 'undefined') throw appError_('Backup tidak tersedia di server ini.', 'BACKUP_FAILED');
+  const stamp = Utilities.formatDate(new Date(), APP_TIMEZONE, 'yyyy-MM-dd HH.mm.ss');
+  const name = 'backup-' + APP_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + stamp.replace(/[ .:]/g, '') + '.json';
   setSetting_('LAST_BACKUP', nowStr_());
   setSetting_('LAST_BACKUP_BY', user ? user.name : '-');
-  return ok_({ name: name, fileUrl: file.getUrl(), folderUrl: folderUrl, settings: publicSettings_() },
-    'Backup tersimpan di Google Drive: ' + name);
+  BackupStore.request(name);
+  return ok_({ name: name, fileUrl: '', settings: publicSettings_() }, 'Backup tersimpan di Vercel Blob: ' + name);
 }
 
-function driveErrorMessage_(err, fallback) {
-  const text = String(err && err.message ? err.message : err);
-  if (/permission|izin|authoriz|DriveApp/i.test(text)) {
-    return 'Script belum diberi izin Google Drive. Pemilik spreadsheet: buka Apps Script, jalankan fungsi aktifkanBackupDrive ' +
-      'sekali (izinkan akses), lalu Deploy → Manage deployments → Edit → New version.';
+/* =========================== IMPOR DATABASE =========================== */
+
+const IMPORT_DATE_COLUMNS = ['Date', 'StartDate', 'EndDate', 'IssueDate', 'ExpiryDate', 'FirstBillingDate', 'PurchaseDate', 'FirstDueDate'];
+
+/** Nilai sel dari file Excel: tanggal yang terbaca sebagai angka seri Excel diubah kembali ke teks. */
+function importCell_(header, value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number' && isFinite(value)) {
+    const toDate = function (serial) { return new Date(Math.round((serial - 25569) * 86400000)); };
+    if (IMPORT_DATE_COLUMNS.indexOf(header) !== -1 && value > 20000) return Utilities.formatDate(toDate(value), 'UTC', 'yyyy-MM-dd');
+    if ((header === 'CreatedAt' || header === 'UpdatedAt') && value > 20000) return Utilities.formatDate(toDate(value), 'UTC', 'yyyy-MM-dd HH:mm:ss');
+    if (header === 'Time' && value >= 0 && value < 1) return Utilities.formatDate(toDate(25569 + value), 'UTC', 'HH:mm');
   }
-  return fallback;
+  if (typeof value === 'boolean') return value;
+  return toSheetValue_(header, value);
 }
 
 /**
- * Jalankan sekali dari editor Apps Script setelah memperbarui ke Homie v3 agar Google meminta izin Google Drive
- * (dipakai tombol Backup ke Google Drive). Fungsi ini hanya membaca nama folder utama Drive Anda.
+ * Admin: impor data dari file Excel (unduhan Google Sheets lama: File → Download → Microsoft Excel, atau hasil
+ * "Export semua data"). data.sheets = { NamaSheet: [[header...], [baris...], ...] }. Sheet yang dikenali
+ * MENGGANTI isi tabel yang sama; sheet lain dibiarkan. Users hanya diimpor bila ada kolom PinHash.
  */
-function aktifkanBackupDrive() {
-  Logger.log('Izin Google Drive aktif. Folder utama: ' + DriveApp.getRootFolder().getName());
+function importDatabase(data, user) {
+  const sheets = data && data.sheets;
+  if (!sheets || typeof sheets !== 'object') throw appError_('File tidak berisi data yang bisa diimpor.', 'VALIDATION');
+  return withLock_(function () {
+    const imported = [];
+    const skipped = [];
+    // Hash PIN memakai AUTH_SALT dari sheet Settings, jadi Users hanya bisa diimpor bersama Settings-nya.
+    const hasSalt = Array.isArray(sheets.Settings) && sheets.Settings.some(function (r) {
+      return Array.isArray(r) && String(r[0]).trim() === 'AUTH_SALT' && String(r[1] || '').trim();
+    });
+    Object.keys(SCHEMA).forEach(function (name) {
+      const rows = sheets[name];
+      if (!Array.isArray(rows) || !rows.length || !Array.isArray(rows[0])) return;
+      const header = rows[0].map(function (h) { return String(h === null || h === undefined ? '' : h).trim(); });
+      const key = SCHEMA[name][0];
+      if (header.indexOf(key) === -1) { skipped.push(name + ' (kolom ' + key + ' tidak ada)'); return; }
+      if (name === 'Users' && (header.indexOf('PinHash') === -1 || !hasSalt)) {
+        skipped.push('Users (tanpa PIN/AUTH_SALT, akun & PIN di sini dipertahankan)');
+        return;
+      }
+      const cols = SCHEMA[name];
+      const values = [cols.slice()];
+      rows.slice(1).forEach(function (r) {
+        if (!Array.isArray(r)) return;
+        const line = cols.map(function (c) { const i = header.indexOf(c); return i === -1 ? '' : importCell_(c, r[i]); });
+        if (line[0] === '' || line[0] === null) return;
+        values.push(line);
+      });
+      if (name === 'Users' && !values.slice(1).some(function (v) { return v[cols.indexOf('Role')] === 'Admin' && isTrue_(v[cols.indexOf('Active')]); })) {
+        skipped.push('Users (tidak ada Admin aktif)');
+        return;
+      }
+      const db = getDb_();
+      const sheet = db.getSheetByName(name) || db.insertSheet(name);
+      for (let r = sheet.getLastRow(); r > values.length; r--) sheet.deleteRow(r);
+      sheet.getRange(1, 1, values.length, cols.length).setValues(values);
+      imported.push(name + ' (' + (values.length - 1) + ')');
+    });
+    clearTableCache_();
+    if (!imported.length) throw appError_('Tidak ada sheet yang dikenali. ' + (skipped.length ? 'Dilewati: ' + skipped.join(', ') + '.' : ''), 'VALIDATION');
+    recalculateStoredValues_();
+    return ok_({ imported: imported, skipped: skipped }, 'Impor selesai: ' + imported.join(', ') + '.' +
+      (skipped.length ? ' Dilewati: ' + skipped.join(', ') + '.' : ''));
+  });
 }
 
 function exportAll() {

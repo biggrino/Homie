@@ -27,10 +27,6 @@ function aiFetch_(url, options) {
     return UrlFetchApp.fetch(url, options);
   } catch (err) {
     const msg = String(err && err.message || err);
-    if (/permission|izin|authorization|script\.external_request/i.test(msg)) {
-      throw appError_('Script belum diberi izin menghubungi layanan luar. Pemilik spreadsheet: buka Apps Script, jalankan fungsi ' +
-        'aktifkanBacaStruk sekali, izinkan, lalu deploy versi baru.', 'AI_ERROR');
-    }
     throw appError_('Gagal menghubungi Gemini: ' + msg, 'AI_ERROR');
   }
 }

@@ -87,13 +87,13 @@ function getDb_() {
 
 function getSheet_(name) {
   const sheet = getDb_().getSheetByName(name);
-  if (!sheet) throw appError_('Sheet "' + name + '" tidak ditemukan. Jalankan fungsi setupDatabase() di Apps Script.');
+  if (!sheet) throw appError_('Tabel "' + name + '" tidak ditemukan. Muat ulang aplikasi agar database disiapkan ulang.');
   return sheet;
 }
 
 function isDatabaseReady_() {
   const db = getDb_();
-  if (!db) throw appError_('Spreadsheet database tidak ditemukan. Periksa SPREADSHEET_ID di Code.gs.');
+  if (!db) throw appError_('Database tidak ditemukan.');
   const settings = db.getSheetByName('Settings');
   return !!settings && settings.getLastRow() > 1 && !!db.getSheetByName('Transactions');
 }
@@ -372,7 +372,6 @@ function seedSettings_() {
     ['ALLOW_CASH_TRANSFER', 'FALSE', 'Izinkan transfer dari kas tunai (setor tunai / antar dompet)'],
     ['SHOPPING_BUDGET_CATEGORY', 'Belanja Bahan Makanan', 'Kategori anggaran yang dipakai sebagai budget menu Belanja'],
     ['INSTALLMENT_BILLING_DAY', '16', 'Tanggal cicilan kartu kredit ditagihkan setiap bulan (berlaku untuk cicilan baru)'],
-    ['BACKUP_FOLDER_URL', '', 'Link folder Google Drive tujuan tombol Backup ke Google Drive'],
     ['LAST_BACKUP', '', 'Tanggal backup terakhir'],
     ['LAST_BACKUP_BY', '', 'Pengguna yang terakhir melakukan backup'],
     ['SAMPLE_IDS', '[]', 'Daftar ID data contoh (dipakai fitur Hapus Data Contoh)']

@@ -2,7 +2,7 @@
  * receipt.js — mengubah gambar struk / nota / screenshot bukti transfer menjadi isian form transaksi.
  *
  * Dua cara membaca gambar:
- * 1. AI (Google Gemini) lewat server Apps Script — paling akurat (total, tanggal, kategori, daftar barang).
+ * 1. AI (Google Gemini) lewat server Homie (Vercel) — paling akurat (total, tanggal, kategori, daftar barang).
  *    Aktif bila Admin sudah menyimpan API key Gemini di Pengaturan. Key tidak pernah sampai ke browser.
  * 2. OCR di perangkat (Tesseract.js) — cadangan tanpa setup apa pun. Hanya menebak total, tanggal,
  *    metode bayar, rekening, dan kategori dari teks yang terbaca.
